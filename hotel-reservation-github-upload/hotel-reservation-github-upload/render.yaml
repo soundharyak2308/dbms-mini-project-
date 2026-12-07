@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: aurelia-hotel-reservation-system
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: NODE_ENV
+        value: production
+    # Optional (paid Render plan): persist SQLite database across deploys/restarts
+    # disk:
+    #   name: hotel-sqlite-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    # And set envVar DB_PATH=/var/data/hotel.db
