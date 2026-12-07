@@ -9,11 +9,28 @@ import {
   Terminal,
   ArrowRight,
   Clock,
+  Download,
 } from 'lucide-react';
 import { api } from '../api';
 import type { SchemaTable, SqlAuditEntry } from '../types';
 
 const PRESET_QUERIES = [
+  {
+    label: 'All Customers',
+    sql: 'SELECT * FROM CUSTOMER ORDER BY Customer_ID;',
+  },
+  {
+    label: 'All Rooms',
+    sql: 'SELECT * FROM ROOM ORDER BY Room_ID;',
+  },
+  {
+    label: 'All Reservations',
+    sql: 'SELECT * FROM RESERVATION ORDER BY Reservation_ID;',
+  },
+  {
+    label: 'All Payments',
+    sql: 'SELECT * FROM PAYMENT ORDER BY Payment_ID;',
+  },
   {
     label: 'Available Rooms (PDF Sample)',
     sql: "SELECT * FROM ROOM WHERE Status = 'Available';",
@@ -58,7 +75,7 @@ interface DbmsExplorerProps {
 export function DbmsExplorer({ refreshSignal, onDatabaseChanged }: DbmsExplorerProps) {
   const [schema, setSchema] = useState<SchemaTable[]>([]);
   const [auditLogs, setAuditLogs] = useState<SqlAuditEntry[]>([]);
-  const [sqlInput, setSqlInput] = useState(PRESET_QUERIES[2].sql);
+  const [sqlInput, setSqlInput] = useState(PRESET_QUERIES[6].sql);
   const [queryResult, setQueryResult] = useState<{
     columns: string[];
     rows: Record<string, unknown>[];
@@ -99,7 +116,7 @@ export function DbmsExplorer({ refreshSignal, onDatabaseChanged }: DbmsExplorerP
 
   useEffect(() => {
     loadMetadata();
-    executeQuery(PRESET_QUERIES[2].sql);
+    executeQuery(PRESET_QUERIES[6].sql);
   }, [loadMetadata, executeQuery, refreshSignal]);
 
   async function handleResetDb() {
@@ -107,6 +124,78 @@ export function DbmsExplorer({ refreshSignal, onDatabaseChanged }: DbmsExplorerP
     await loadMetadata();
     await executeQuery(sqlInput);
     onDatabaseChanged();
+  }
+
+  async function handleDownloadSql() {
+    const tables = ['CUSTOMER', 'ROOM', 'RESERVATION', 'PAYMENT'] as const;
+    const results = await Promise.all(
+      tables.map((t) => api.runSqlQuery(`SELECT * FROM ${t};`))
+    );
+    const sqlEsc = (v: unknown) =>
+      v === null || v === undefined
+        ? 'NULL'
+        : typeof v === 'number'
+        ? String(v)
+        : `'${String(v).replace(/'/g, "''")}'`;
+
+    const lines: string[] = [
+      '-- Aurelia Grand Hotel Reservation System — SQLite / SQL Export',
+      `-- Exported at ${new Date().toISOString()}`,
+      '',
+      'CREATE TABLE CUSTOMER (',
+      '  Customer_ID INT PRIMARY KEY,',
+      '  Customer_Name VARCHAR(50) NOT NULL,',
+      '  Phone VARCHAR(15),',
+      '  Email VARCHAR(100)',
+      ');',
+      '',
+      'CREATE TABLE ROOM (',
+      '  Room_ID INT PRIMARY KEY,',
+      '  Room_Type VARCHAR(30),',
+      '  Price DECIMAL(10,2),',
+      '  Status VARCHAR(20)',
+      ');',
+      '',
+      'CREATE TABLE RESERVATION (',
+      '  Reservation_ID INT PRIMARY KEY,',
+      '  Customer_ID INT,',
+      '  Room_ID INT,',
+      '  Check_In DATE,',
+      '  Check_Out DATE,',
+      '  Total_Amount DECIMAL(10,2),',
+      '  FOREIGN KEY (Customer_ID) REFERENCES CUSTOMER(Customer_ID),',
+      '  FOREIGN KEY (Room_ID) REFERENCES ROOM(Room_ID)',
+      ');',
+      '',
+      'CREATE TABLE PAYMENT (',
+      '  Payment_ID INT PRIMARY KEY,',
+      '  Reservation_ID INT,',
+      '  Payment_Date DATE,',
+      '  Amount DECIMAL(10,2),',
+      '  Payment_Status VARCHAR(20),',
+      '  FOREIGN KEY (Reservation_ID) REFERENCES RESERVATION(Reservation_ID)',
+      ');',
+      '',
+    ];
+
+    tables.forEach((tbl, i) => {
+      const res = results[i];
+      lines.push(`-- Data for ${tbl} (${res.rows.length} rows)`);
+      for (const row of res.rows) {
+        const cols = res.columns.join(', ');
+        const vals = res.columns.map((c) => sqlEsc(row[c])).join(', ');
+        lines.push(`INSERT INTO ${tbl} (${cols}) VALUES (${vals});`);
+      }
+      lines.push('');
+    });
+
+    const blob = new Blob([lines.join('\n')], { type: 'application/sql;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'hotel_reservation_system.sql';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   return (
@@ -121,14 +210,24 @@ export function DbmsExplorer({ refreshSignal, onDatabaseChanged }: DbmsExplorerP
             Architecture, Schema & Live SQL Console
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={handleResetDb}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-        >
-          <RotateCcw className="h-3.5 w-3.5 text-gold-600" />
-          Reset Demo Seed Data
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleDownloadSql}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-obsidian shadow-sm hover:bg-slate-50"
+          >
+            <Download className="h-3.5 w-3.5 text-gold-600" />
+            Download .sql Dump
+          </button>
+          <button
+            type="button"
+            onClick={handleResetDb}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5 text-gold-600" />
+            Reset Demo Seed Data
+          </button>
+        </div>
       </div>
 
       {/* 3-Layer System Architecture Flow (Page 2 of PDF) */}
@@ -198,9 +297,18 @@ export function DbmsExplorer({ refreshSignal, onDatabaseChanged }: DbmsExplorerP
               >
                 <div className="flex items-center justify-between bg-obsidian px-4 py-3 text-white">
                   <span className="font-mono text-sm font-bold text-gold-300">{tbl.name}</span>
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[11px]">
-                    {tbl.rowCount} rows
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const q = `SELECT * FROM ${tbl.name};`;
+                      setSqlInput(q);
+                      executeQuery(q);
+                    }}
+                    title={`Run SELECT * FROM ${tbl.name};`}
+                    className="rounded-full bg-white/10 px-2.5 py-0.5 font-mono text-[11px] transition hover:bg-gold-500/30 hover:text-gold-200"
+                  >
+                    {tbl.rowCount} rows · View
+                  </button>
                 </div>
                 <div className="divide-y divide-slate-100 p-3 text-xs">
                   {tbl.columns.map((col) => {
